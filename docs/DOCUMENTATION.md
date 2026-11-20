@@ -449,6 +449,12 @@ in git history.
   sends every request for a host in `LEGACY_HOSTS` to the same path on
   `CANONICAL_HOST` (301; 308 for POSTs), except Search Console's verification
   file. The Android app's production `BASE_URL` moved to the new domain too.
+- 2026-11-20: **Fixed: Home feed was not newest-first.** `posts.views.get_feed_for_user` adds
+  like/comment counts with `annotate(Count(...))`, which makes it a GROUP BY query; Django ignores
+  `Meta.ordering` on those, so the feed had no ORDER BY and its order was left to the database (old
+  posts could sit above new ones). Now an explicit `.order_by('-created_at', '-id')`. Found while
+  taking store screenshots. Tests: `posts/test_feed_order.py` (fail without the fix). No other query
+  has the same pattern.
 - 2026-11-20: **Public account-deletion page for Google Play** at `/account-deletion/` (no login
   needed): explains the steps (Profile → Settings → Delete account), what is deleted, what may
   remain (backups), and an email route for people who can't sign in. Google's deletion-URL rule

@@ -156,6 +156,10 @@ def get_feed_for_user(user, limit=FEED_PAGE_SIZE):
         .exclude(author_id__in=muted_ids)
         .select_related('reposted_from__author', 'reposted_from__media_asset')
         .annotate(like_count=Count('likes', distinct=True), comment_count=Count('comments', distinct=True))
+        # Explicit: annotate(Count) makes this a GROUP BY query, and Django does
+        # not apply Meta.ordering to those, so without this the feed order was
+        # left to the database (not newest-first).
+        .order_by('-created_at', '-id')
         [:limit]
     )
     liked_post_ids = set(
