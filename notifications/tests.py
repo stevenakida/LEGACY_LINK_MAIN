@@ -70,3 +70,44 @@ class NotificationsListViewTests(TestCase):
         self.client.get(reverse('notifications_list'))
         notification = Notification.objects.get()
         self.assertIsNotNone(notification.read_at)
+
+
+class PushRegisterOriginShimTests(TestCase):
+    """The Android app POSTs from native code over HTTPS with a session cookie
+    and X-CSRFToken but no Referer/Origin, which CSRF rejected (403) on prod.
+    See notifications/middleware.py."""
+
+    TOKEN = 'a' * 32
+
+    def setUp(self):
+        from django.test import Client
+        from .models import DeviceToken
+        self.DeviceToken = DeviceToken
+        self.user = make_user('+255700000520', 'Pushy')
+        self.client = Client(enforce_csrf_checks=True)
+        self.client.force_login(self.user)
+        self.client.cookies['csrftoken'] = self.TOKEN
+
+    def post(self, path='/push/register-device/', **headers):
+        return self.client.post(path, {'token': 'fcm-1', 'platform': 'android'}, secure=True, **headers)
+
+    def test_app_style_request_without_referer_is_accepted(self):
+        response = self.post(HTTP_X_CSRFTOKEN=self.TOKEN)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.DeviceToken.objects.filter(user=self.user, token='fcm-1').exists())
+
+    def test_wrong_csrf_token_is_still_rejected(self):
+        response = self.post(HTTP_X_CSRFTOKEN='b' * 32)
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.DeviceToken.objects.exists())
+
+    def test_missing_csrf_header_is_still_rejected(self):
+        self.assertEqual(self.post().status_code, 403)
+
+    def test_cross_site_origin_is_still_rejected(self):
+        response = self.post(HTTP_X_CSRFTOKEN=self.TOKEN, HTTP_ORIGIN='https://evil.example')
+        self.assertEqual(response.status_code, 403)
+
+    def test_other_paths_keep_the_referer_requirement(self):
+        response = self.client.post('/profile/edit/', {'full_name': 'X'}, secure=True, HTTP_X_CSRFTOKEN=self.TOKEN)
+        self.assertEqual(response.status_code, 403)
