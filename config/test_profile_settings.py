@@ -212,7 +212,10 @@ class AvatarUploadValidationTests(TestCase):
         response = self.client.post(reverse('profile_edit'), {'full_name': 'Ada Avatar', 'avatar': upload}, follow=True)
         self.user.refresh_from_db()
         self.assertFalse(self.user.avatar)
-        self.assertIn('Please upload a valid JPEG, PNG or WEBP image.', messages_of(response))
+        self.assertIn(
+            'Photo not updated: Please upload a valid JPEG, PNG or WEBP image. Your other changes were saved.',
+            messages_of(response),
+        )
 
     def test_an_oversized_image_is_rejected(self):
         # The size check runs before Pillow ever decodes the file, so garbage
@@ -221,7 +224,11 @@ class AvatarUploadValidationTests(TestCase):
         response = self.client.post(reverse('profile_edit'), {'full_name': 'Ada Avatar', 'avatar': upload}, follow=True)
         self.user.refresh_from_db()
         self.assertFalse(self.user.avatar)
-        self.assertIn('Image must be smaller than 8MB.', messages_of(response))
+        self.assertIn(
+            'Photo not updated: Image must be smaller than 8MB. Your other changes were saved.',
+            messages_of(response),
+        )
+        self.assertNotIn('Profile updated successfully!', messages_of(response))
 
 
 @FAST_HASH

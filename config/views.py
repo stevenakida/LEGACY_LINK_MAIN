@@ -649,15 +649,23 @@ def profile_edit(request):
         user.company_name = request.POST.get('company_name', user.company_name)
 
         # Handle avatar upload
+        avatar_error = None
         if 'avatar' in request.FILES:
             avatar_file = request.FILES['avatar']
             try:
                 validate_avatar_image(avatar_file)
                 user.avatar = avatar_file
             except ValidationError as e:
-                messages.error(request, ' '.join(e.messages))
+                avatar_error = ' '.join(e.messages)
         user.save()
-        if email_changed and user.email:
+        if avatar_error:
+            # One clear message instead of a red error next to a green
+            # "updated successfully" — the photo failed, the rest was saved.
+            note = ' Check your email to verify it.' if email_changed and user.email else ''
+            if email_changed and user.email:
+                dispatch_email_verification(request, user)
+            messages.error(request, f'Photo not updated: {avatar_error} Your other changes were saved.{note}')
+        elif email_changed and user.email:
             dispatch_email_verification(request, user)
             messages.success(request, 'Profile updated! Check your email to verify it.')
         else:

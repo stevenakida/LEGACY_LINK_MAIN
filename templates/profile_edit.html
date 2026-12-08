@@ -164,18 +164,65 @@
 
 {% block extra_body %}
 <script>
-    function previewAvatar(event) {
-        const file = event.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            const img = document.getElementById('avatar-preview-img');
-            const placeholder = document.getElementById('avatar-preview-placeholder');
-            img.src = e.target.result;
-            img.style.display = 'block';
-            placeholder.style.display = 'none';
-        };
-        reader.readAsDataURL(file);
+    // Phone photos are often 5-15MB: over the server's 8MB cap and slow to
+    // send on mobile data. Shrink them in the browser before upload; small
+    // images are left untouched. Any failure falls back to the original file
+    // (the server still validates size and type).
+    const AVATAR_MAX_SIDE = 1600;
+    const AVATAR_SHRINK_ABOVE_BYTES = 1.5 * 1024 * 1024;
+
+    function shrinkImage(file) {
+        return new Promise(function(resolve) {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = function() {
+                URL.revokeObjectURL(url);
+                const scale = Math.min(1, AVATAR_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+                if (scale === 1 && file.size <= AVATAR_SHRINK_ABOVE_BYTES) return resolve(file);
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.naturalWidth * scale);
+                canvas.height = Math.round(img.naturalHeight * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#fff';  // JPEG has no transparency
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                canvas.toBlob(function(blob) {
+                    if (!blob || blob.size >= file.size) return resolve(file);
+                    const name = (file.name || 'avatar').replace(/\.[^.]*$/, '') + '.jpg';
+                    resolve(new File([blob], name, { type: 'image/jpeg' }));
+                }, 'image/jpeg', 0.85);
+            };
+            img.onerror = function() { URL.revokeObjectURL(url); resolve(file); };
+            img.src = url;
+        });
+    }
+
+    async function previewAvatar(event) {
+        const input = event.target;
+        const original = input.files[0];
+        if (!original) return;
+        const submitBtn = input.form && input.form.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+        let file = original;
+        try {
+            if (original.type.startsWith('image/') && original.type !== 'image/gif') {
+                file = await shrinkImage(original);
+                if (file !== original && window.DataTransfer) {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    input.files = dt.files;
+                }
+            }
+        } catch (e) {
+            file = original;
+        } finally {
+            if (submitBtn) submitBtn.disabled = false;
+        }
+        const img = document.getElementById('avatar-preview-img');
+        const placeholder = document.getElementById('avatar-preview-placeholder');
+        img.src = URL.createObjectURL(input.files[0] || file);
+        img.style.display = 'block';
+        placeholder.style.display = 'none';
     }
 </script>
 <script src="{% static 'js/school-autocomplete.js' %}"></script>
